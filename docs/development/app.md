@@ -24,6 +24,13 @@ npm run app:build
 
 This command builds the frontend, sets up plugins, and compiles the Electron app into a distributable package.
 
+Makefile packaging targets also rebuild the frontend before preparing the app,
+even when `frontend/build` already exists.
+
+Backend compiler/linker settings are inherited by desktop packaging. For an
+unstripped backend, set `GOFLAGS='-ldflags='` when running the packaging command. See
+[backend compiler flags and debugging information](./backend.md#compiler-flags-and-debugging-information).
+
 To build without creating installers (faster for development):
 
 ```bash
@@ -71,6 +78,18 @@ npm run app:format
 ```
 
 ## Test
+
+On Linux or macOS, run build dependency regression tests from the repository
+root with `node --test tools/build-dependencies.test.js`. These tests require
+Bash, GNU Make, Node.js, Go, and a C compiler on `PATH`. The dash-specific
+interrupted-build cleanup regression is skipped when `/bin/dash` is unavailable
+and runs on Linux CI; native Windows is not
+supported by the full suite. The portable entrypoint and artifact-verification
+subset also runs on native Windows:
+
+```bash
+node --test --test-name-pattern="native build entrypoints" tools/build-dependencies.test.js
+```
 
 Run unit tests:
 
@@ -149,6 +168,14 @@ identity displayed by the frontend as well as the packaged desktop app.
 macOS copyright attribution, and Linux vendor. Set `platforms.linux.maintainer`
 separately to a package contact in `Name <email>` form. Missing or empty fields
 retain the values from `app/package.json`.
+
+`product.backendAppName` optionally sets the backend's `--app-name` independently
+of the Electron display name. It is used in Kubernetes user agents, backend
+`--version` output, and backend-served HTML/SPA page titles (including headless
+browser mode). It does not change the Electron app name or profile directories.
+Omitting it preserves the Electron app name. When present it must contain a
+non-space character and only printable ASCII; invalid values stop Electron
+packaging and runtime manifest loading.
 
 `product.trayIcon` optionally selects a system tray icon using a path relative
 to the packaged resources directory. Declare the same file in `resources` so

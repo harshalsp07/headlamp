@@ -30,7 +30,12 @@ import * as Notification from './lib/notification';
 import * as Router from './lib/router';
 import * as Utils from './lib/util';
 import { Headlamp, Plugin } from './plugin/lib';
-import { getSupportedLocales, isLocaleSupported, useTranslation } from './plugin/pluginI18n';
+import {
+  getPluginTranslation,
+  getSupportedLocales,
+  isLocaleSupported,
+  useTranslation,
+} from './plugin/pluginI18n';
 import { PluginSettingsDetailsProps } from './plugin/pluginsSlice';
 import type {
   AppThemeRegistrationOptions,
@@ -59,6 +64,7 @@ import Registry, {
   registerAppTheme,
   registerClusterChooser,
   registerClusterEmptyState,
+  registerClusterProviderDeleteHandler,
   registerClusterProviderDialog,
   registerClusterProviderMenuItem,
   registerClusterStatus,
@@ -90,7 +96,7 @@ import Registry, {
   registerUIPanel,
   runCommand,
 } from './plugin/registry';
-import type { ClusterEmptyStateProps } from './redux/clusterProviderSlice';
+import type { ClusterDeleteHandler, ClusterEmptyStateProps } from './redux/clusterProviderSlice';
 export type { ApiResource } from './plugin/registry';
 
 // We export k8s (lowercase) since someone may use it as we do in the Headlamp source code.
@@ -132,6 +138,7 @@ export {
   clusterAction,
   runCommand,
   registerAddClusterProvider,
+  registerClusterProviderDeleteHandler,
   registerClusterProviderDialog,
   registerClusterProviderMenuItem,
   registerHeadlampEventCallback,
@@ -144,6 +151,7 @@ export {
   registerAppTheme,
   registerKubeObjectGlance,
   useTranslation,
+  getPluginTranslation,
   isLocaleSupported,
   getSupportedLocales,
   registerCustomCreateProject,
@@ -164,6 +172,7 @@ export type {
   PluginSettingsDetailsProps,
   CallbackActionOptions,
   ClusterChooserProps,
+  ClusterDeleteHandler,
   ClusterEmptyStateProps,
   DetailsViewSectionProps,
   DefaultSidebars,

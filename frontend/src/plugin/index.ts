@@ -52,6 +52,7 @@ import * as Router from '../lib/router';
 import * as Utils from '../lib/util';
 import { eventAction, HeadlampEventType } from '../redux/headlampEventSlice';
 import store from '../redux/stores/store';
+import { PluginSettingsAPI } from '../settings/pluginSettings';
 import * as stateless from '../stateless/index';
 import {
   createPluginRunCommand,
@@ -67,7 +68,7 @@ import {
 import { fetchPluginResource } from './fetchPluginResource';
 import { Headlamp, Plugin } from './lib';
 import { changePluginLanguage, initializePluginI18n } from './pluginI18n';
-import { useTranslation } from './pluginI18n';
+import { getPluginTranslation, useTranslation } from './pluginI18n';
 import { PluginInfo } from './pluginsSlice';
 import Registry, * as registryToExport from './registry';
 import { getInfoForRunningPlugins, identifyPackages, runPlugin, runPluginProps } from './runPlugin';
@@ -116,9 +117,11 @@ window.pluginLib = {
   Headlamp,
   Plugin,
   useTranslation,
+  getPluginTranslation,
   ...registryToExport,
   Activity,
   stateless,
+  Settings: PluginSettingsAPI,
 };
 
 // backwards compat.
@@ -780,13 +783,24 @@ export async function fetchAndExecutePlugins(
 }
 
 /**
- * Initialize i18n for all plugins that have i18n configuration
+ * Initialize i18n for all plugins that have i18n configuration.
+ *
+ * @param packageInfos Metadata for the plugins being loaded.
+ * @param pluginPaths Resource directories corresponding to `packageInfos`.
+ * @param deadline Time by which plugin initialization must finish.
+ * @returns A promise that resolves after every plugin is initialized.
  */
 async function initializePluginsI18n(
   packageInfos: PluginInfo[],
   pluginPaths: string[],
   deadline: number
 ) {
+  // Set up language change synchronization before loading, so plugins that
+  // finish early still follow a switch made while later ones load.
+  i18next.on('languageChanged', language => {
+    changePluginLanguage(language);
+  });
+
   for (let i = 0; i < packageInfos.length; i++) {
     const packageInfo = packageInfos[i];
     const pluginPath = pluginPaths[i];
@@ -796,11 +810,6 @@ async function initializePluginsI18n(
       deadline
     );
   }
-
-  // Set up language change synchronization
-  i18next.on('languageChanged', language => {
-    changePluginLanguage(language);
-  });
 }
 
 /**

@@ -403,6 +403,9 @@ func TestClusterScopedDrainRefreshesUserToken(t *testing.T) { //nolint:funlen //
 	cfg.OidcUseAccessToken = true
 	cfg.SessionTTL = 3600
 	require.NoError(t, cfg.Cache.Set(context.Background(), "oidc-token-"+oldToken, "refresh-user-token"))
+	require.NoError(t, auth.CacheOIDCRefreshOwner(
+		context.Background(), cfg.Cache, oldToken, "test-client", issuer,
+	))
 
 	router := mux.NewRouter()
 	handleClusterAPI(cfg, router)
@@ -486,7 +489,7 @@ func TestDrainPreservesUserRBACDenial(t *testing.T) {
 		value, err := cfg.Cache.Get(context.Background(), key)
 		drainStatus = value
 
-		return err == nil
+		return err == nil && value != drainStatusInProgress
 	}, 2*time.Second, 10*time.Millisecond)
 	require.Contains(t, drainStatus, "forbidden")
 	require.Equal(t, "Bearer restricted-user", <-requests)

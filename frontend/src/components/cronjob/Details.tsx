@@ -45,7 +45,7 @@ import { getLastScheduleTime, getSchedule } from './List';
 // method to generate a unique string
 const uniqueString = () => {
   const timestamp = Date.now().toString(36);
-  const randomNum = Math.random().toString(36).substr(2, 5);
+  const randomNum = Math.random().toString(36).slice(2, 7);
   return `${timestamp}-${randomNum}`;
 };
 
@@ -146,6 +146,14 @@ function SpawnJobDialog(props: { cronJob: CronJob; cluster?: string; onClose: ()
           onChange={e => {
             setJobName(e.target.value);
           }}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (isValidJobName) {
+                handleSpawn();
+              }
+            }
+          }}
         />
         {showJobNameError && (
           <FormHelperText id="name-helper-text" error>
@@ -177,7 +185,12 @@ export default function CronJobDetails(props: {
   const dispatch: AppDispatch = useDispatch();
 
   const [cronJob] = CronJob.useGet(name, namespace, { cluster });
-  const { items: jobs, errors } = Job.useList({
+  const {
+    items: jobs,
+    errors,
+    watchErrors,
+    hasCompleteSnapshot,
+  } = Job.useList({
     namespace,
     cluster: cluster || cronJob?.cluster,
   });
@@ -353,6 +366,8 @@ export default function CronJobDetails(props: {
           <JobsListRenderer
             jobs={ownedJobs}
             errors={errors}
+            watchErrors={watchErrors}
+            hasCompleteSnapshot={hasCompleteSnapshot}
             hideColumns={['namespace']}
             noNamespaceFilter
           />,

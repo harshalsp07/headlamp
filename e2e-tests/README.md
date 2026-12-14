@@ -12,6 +12,27 @@ come from the in-cluster deployment rather than from a dev server.
 The setup below mirrors what CI does in `.github/workflows/build-container.yml`,
 which is the reference if anything here drifts.
 
+## Authorization cache process E2E
+
+`tests/authorizationCache.spec.ts` is a cluster-independent process E2E suite.
+It builds the production Headlamp backend, starts that binary against a
+deterministic mTLS Kubernetes API fixture, and drives requests through Headlamp's
+external HTTP cluster API. It does not call cache-package internals.
+
+The suite covers client-certificate rotation, same-name context and bearer-user
+isolation across config replacement, concurrent capacity pressure across
+separate Headlamp processes, and removal barriers that reject late clientset
+completion before observing a real cache hit for the replacement connection.
+
+Run it from `e2e-tests/` with:
+
+```bash
+npx playwright test tests/authorizationCache.spec.ts --project=chromium
+```
+
+It requires Go and Node.js but not Kind, kubectl, Chromium navigation, or a
+pre-running Headlamp instance.
+
 ## Setup
 
 Run these commands from the repository root on Linux with Docker running and
@@ -23,7 +44,7 @@ Install the Playwright dependencies:
 ```bash
 cd e2e-tests
 npm ci
-npx playwright install --with-deps
+npx playwright install --with-deps chromium
 cd ..
 ```
 
@@ -122,7 +143,105 @@ kubectl config set-credentials admin@kind-test2 \
   --embed-certs=false
 ```
 
+### Namespace restrictions with mocked API traffic
+
+The two `legacy namespace API` tests in `tests/namespaceRestrictions.spec.ts`
+load a small plugin through Headlamp's plugin loader and exercise the public
+`useApiList` API. They cover initial selector gating after Home-to-project navigation,
+unselected-cluster resolution, live watch delivery and fail-closed cleanup,
+native cross-tab settings/cache recovery, and project/YAML
+form-state preservation during refresh. Mounting a settings resolver after a peer
+failure cannot restore older query data: only a newer successful query update may
+replace the tagged empty cache. A selector failure is a tagged empty cache,
+not a missing entry that older successful query results can restore.
+
+Config, plugin files, Kubernetes HTTP requests and WebSockets are intercepted,
+so these tests need a running Headlamp instance serving the built frontend but
+do not need cluster provisioning or a service-account token.
+
+From `e2e-tests/`, with `HEADLAMP_TEST_URL` pointing at that instance, run:
+
+```bash
+npx playwright test tests/namespaceRestrictions.spec.ts --project=chromium --grep "legacy namespace API"
+```
+
+### Multiplexer protocol against a real backend and cluster
+
+`backend/e2e/multiplexer_test.go` starts the actual Headlamp backend executable
+and opens independent client WebSockets through `/wsMultiplexer` to a real
+Kubernetes API server. This uses the existing Go test runner and dependencies,
+not a mocked upstream or browser fixture.
+
+With an existing disposable cluster, run from the repository root:
+
+```bash
+GOMAXPROCS=2 npm run backend:build
+cd backend
+HEADLAMP_E2E_BINARY="$PWD/headlamp-server" \
+  HEADLAMP_E2E_CONTEXT=minikube GOMAXPROCS=2 \
+  go test -p 2 -tags=e2e ./e2e -run '^TestMultiplexerLive' -count=1 -v -timeout=90s
+```
+
+Replace `minikube` with the explicit context of your test cluster. The selected identity needs permission to create/delete namespaces; create, get,
+list, update, and watch ConfigMaps; create ServiceAccounts, Roles, and
+RoleBindings in its test namespace; and create the `serviceaccounts/token`
+subresource for the test ServiceAccount. Use a context with a static bearer
+token or a client certificate and key. Contexts using an exec credential plugin
+or auth provider are rejected before the backend starts or test resources are
+created.
+The tests copy only that context into a private temporary directory outside the
+checkout, use an OS-assigned ephemeral backend port, and delete their own
+generated namespaces and process/configuration files. They do not
+change the source kubeconfig or create/delete clusters.
+
+The harness creates a namespace-scoped service account with only ConfigMap
+`get`, `list`, and `watch` permission, mints a Kubernetes token for that account,
+and sends it in Headlamp's authenticated cluster cookie during each WebSocket
+handshake. It also requires the negotiated protocol to be
+`headlamp.multiplexer.v2.k8s.io`; a legacy-only handshake fails the suite. This
+is authenticated **backend-protocol** coverage using a real Kubernetes token and
+the production cookie decoder, rather than relying on the kubeconfig's bootstrap
+credential for the client socket. The Go client intentionally adds the cookie
+directly; separate browser-cookie-path coverage is provided below by Playwright.
+For browser requests, `SetTokenCookie` also issues a distinct
+`headlamp-multiplexer-auth-<cluster-hash>.<chunk>` HttpOnly/SameSite=Strict cookie
+at the base-URL-prefixed `/wsMultiplexer` path. The ordinary cluster cookie remains restricted to
+`/clusters/<cluster>`, while `/wsMultiplexer` receives the dedicated cookie and
+`GetTokenFromCookie` selects the credential matching the request path.
+
+The isolation test gives two sockets the same routing ID, resource, and opening
+cursor, verifies both receive fresh events, then verifies one client's
+unsubscribe and disconnect leave the other receiving new resource versions.
+The cursor test explicitly replaces a watch after two real Kubernetes updates:
+its first subsequent event must be fresh, not history replayed from the original
+opening cursor. It covers both a collection cursor and an explicitly empty
+opening cursor that advances after the first event.
+Assertions synchronize on readiness, protocol statuses, close
+acknowledgement, and concrete resource versions, without sleeps.
+
+These are opt-in backend protocol E2E tests; the `e2e` build tag keeps them out
+of cluster-independent unit runs. They do not exercise React shared-observer
+hooks or a browser UI.
+
 ### Additional suites
+
+`tests/logStreaming.spec.ts` creates a temporary namespace and a logging Deployment
+on the real test cluster, then exercises pod logs and workload logs in both
+All Pods and selected-pod modes.
+It verifies incoming log lines, Since query parameters, cancellation of replaced
+streams, and Reconnect after a deliberately interrupted WebSocket. Log messages
+are forwarded from Kubernetes, not mocked. The namespace is deleted after each test.
+Run it against Headlamp built from the branch under test:
+
+```bash
+cd e2e-tests
+npx playwright test tests/logStreaming.spec.ts --project=chromium
+```
+
+It uses `HEADLAMP_TEST_URL` and `HEADLAMP_TEST_TOKEN` from the setup above.
+`HEADLAMP_TEST_CLUSTER` defaults to `test`; `HEADLAMP_TEST_BACKEND_TOKEN` defaults
+to `headlamp`. `HEADLAMP_TEST_TOKEN` is required. The test identity needs permission
+to create and delete namespaces and Deployments and to read pods and pod logs.
 
 `tests/pomeriumProxyAuth.spec.ts` verifies Headlamp behind the Pomerium Ingress Controller. Its harness creates a disposable kind cluster on the active Docker engine, deploys Dex as a test identity provider, and installs the local Headlamp chart. The harness pins the Kubernetes node image to `kindest/node:v1.36.1`.
 
@@ -167,12 +286,127 @@ npx playwright test tests/incluster-api.spec.ts
 
 ### Cluster Inventory
 
+The same OIDC assertions run for Cluster Inventory and Cluster API connections.
+The fixture publishes a v1beta2 Cluster and its standard kubeconfig Secret for
+`test2`; that Secret contains management credentials to verify that workload
+requests still use the signed-in user's identity. The fixture's minimal Cluster
+CRD tests discovery without installing provisioning controllers.
+
 The Cluster Inventory E2E uses the same `test` and `test2` clusters and the same
 Headlamp Deployment as the regular multi-cluster tests. It installs the v0.1.3
-Cluster Inventory API CRD on `test`, publishes one `ClusterProfile` for
-`test2`, and verifies both discovery and proxy access to a running pod in
-`tests/clusterInventory.spec.ts`. The generated `.env` enables this spec; it is
-otherwise skipped unless `HEADLAMP_CLUSTER_INVENTORY_E2E=true`.
+Cluster Inventory API CRD on `test` and publishes one `ClusterProfile`,
+`kube-system/inventory-test2`, for `test2`. Dex runs on `test`, and the `test2`
+API server is configured to trust it. Headlamp holds no shared credential for
+`test2`, so the signed-in user's own token decides what each request can do.
+
+`tests/clusterInventory.spec.ts` sends requests for the Pods in `inventory-demo`
+on `test2`:
+
+| Caller                      | Permission on `test2`                           | Expected result                                                                     |
+| --------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Unauthenticated request     | none                                            | `401`                                                                               |
+| `headlamp-e2e@example.com`  | `inventory-reader` Role (get, list, watch Pods) | List succeeds, a WebSocket watch delivers an `ADDED` event, creating a Pod is `403` |
+| `forbidden-e2e@example.com` | none                                            | List is `403`                                                                       |
+
+Both Dex users use the fixture password `headlamp-e2e-password`. The generated
+`.env` enables this spec; it is otherwise skipped unless
+`HEADLAMP_CLUSTER_INVENTORY_E2E=true`.
+
+## Compact real-cluster watch recovery
+
+`tests/watchRecovery.spec.ts` adds four browser scenarios without starting pods
+or creating clusters:
+
+Current security model: v2 watches use a dedicated, chunked `/wsMultiplexer`
+HttpOnly cookie; authentication-change notifications replace active transports;
+cluster identity resets fence cached rows and retained settings; and refresh
+tokens remain owned by their OIDC client and issuer. Any earlier descriptions
+that say the authentication scope and APIs are unchanged are historical notes,
+not the current contract.
+
+- List expiry while recovery is pending/forbidden: cached rows stay usable,
+  mutations during the gap are reconciled by a fresh snapshot, and watching
+  resumes at its cursor when connectivity returns.
+- A held real detail GET cannot undo a newer deletion; recreation is observed,
+  and closing one tab leaves another tab watching the same object.
+- Legacy LIST-allowed/WATCH-denied RBAC keeps cached rows visible and exhausts
+  its snapshot budget instead of relisting forever.
+- Authenticated v2 `/wsMultiplexer` behavior: the browser token login form sets
+  a real HttpOnly, endpoint-scoped cookie, paced v2 requests carry the matching
+  credential, list and detail aliases use independent requests, closing one
+  tab cannot stop the survivor, and the survivor reconnects and receives later
+  ConfigMap creation events.
+
+HTTP responses and watch updates come from real Kubernetes through the real
+backend. Only an expiry event and a temporary recovery 403 are injected.
+Playwright's clock skips backoffs and long negative-observation windows.
+Each scenario creates and deletes its own namespace, ConfigMaps, and (for the
+RBAC case) a namespaced ServiceAccount/Role/RoleBinding.
+
+Run against a token-authenticated Headlamp and the corresponding kubectl
+context. The signed-in token needs get/list/watch ConfigMaps and namespace
+discovery; kubectl needs permission to create the isolated fixtures. Do not use
+a kubeconfig client-certificate identity that bypasses the browser's token when
+checking the denied-WATCH scenario.
+
+```bash
+cd e2e-tests
+HEADLAMP_WATCH_E2E=true \
+HEADLAMP_WATCH_E2E_CLUSTER=test \
+HEADLAMP_WATCH_E2E_CONTEXT=kind-test \
+npx playwright test tests/watchRecovery.spec.ts --project=chromium --workers=1 \
+  --grep-invert "authenticated v2 browser sessions"
+```
+
+Set `HEADLAMP_TEST_URL` and `HEADLAMP_SA_TOKEN` as for the regular browser suite.
+The authenticated v2 scenario requires `HEADLAMP_SA_TOKEN` and the default
+`REACT_APP_ENABLE_WEBSOCKET_MULTIPLEXER=true` frontend build. Run it separately:
+
+```bash
+cd e2e-tests
+HEADLAMP_WATCH_E2E=true \
+HEADLAMP_WATCH_E2E_CLUSTER=test \
+HEADLAMP_WATCH_E2E_CONTEXT=kind-test \
+HEADLAMP_SA_TOKEN="$TOKEN" \
+npx playwright test tests/watchRecovery.spec.ts \
+  --project=chromium --workers=1 \
+  --grep "authenticated v2 browser sessions"
+```
+
+Run the other scenarios with a legacy frontend build
+(`REACT_APP_ENABLE_WEBSOCKET_MULTIPLEXER=false npm run frontend:build`) because
+they explicitly assert direct `/clusters/...` watch URLs and opaque handshake
+recovery. Restart the backend after changing the frontend build: it loads the
+HTML entry point at startup. Real-backend v2 client isolation and cursor
+replacement are separately covered by `backend/e2e/multiplexer_test.go`.
+No CI workflow changes or additional dependencies are required.
+
+### Related watch and identity E2E scenarios
+
+The following opt-in specs share `HEADLAMP_WATCH_E2E=true`,
+`HEADLAMP_WATCH_E2E_CLUSTER`, and `HEADLAMP_WATCH_E2E_CONTEXT`, but have
+different frontend and fixture requirements:
+
+- `snapshotRecovery.spec.ts` requires the default multiplexer-enabled frontend
+  build. It creates and deletes Pods and therefore needs `HEADLAMP_SA_TOKEN`
+  with get/list/watch permissions for Pods plus kubectl permissions to create
+  namespaces and run or delete Pods. The runner must be able to pull
+  `registry.k8s.io/pause:3.9`.
+- `recoveryUi.spec.ts` requires the multiplexer-enabled build for its injected
+  recovery scenario; the optional workload API scenario can also run against
+  the legacy build. Set `HEADLAMP_WATCH_E2E_TRANSPORT=legacy` to skip the
+  v2-only scenario.
+- `identityReset.spec.ts` exercises both browser token identities with a real
+  Secret. It requires permission to create a namespace, Secret,
+  ServiceAccounts, Role, RoleBinding, and service-account tokens. The browser
+  token for `editor` receives get/list/watch/patch/update on Secrets; the
+  replacement `denied` identity intentionally has none.
+
+Use `HEADLAMP_WATCH_E2E_TRANSPORT=legacy` when running `watchRecovery.spec.ts`
+against a frontend built with
+`REACT_APP_ENABLE_WEBSOCKET_MULTIPLEXER=false`. The no-Pods fixture statement
+above remains specific to `watchRecovery.spec.ts`; the other specs create the
+resources documented here.
 
 ## Run all tests
 
@@ -184,6 +418,9 @@ otherwise skipped unless `HEADLAMP_CLUSTER_INVENTORY_E2E=true`.
 ```bash
 npx playwright test
 ```
+
+To use CI's settings (two workers, retries, and per-test durations in the
+output), run `CI=1 npx playwright test`.
 
 ## Run a single test
 
@@ -205,6 +442,26 @@ npx playwright test -g "404 page is present"
 ```shell
 npx playwright test -g "404 page is present" --headed
 ```
+
+## Writing tests
+
+CI runs the suite with two Playwright workers against the same clusters, so
+tests run in parallel and must not depend on each other:
+
+- Give the resources a test creates unique names (for example with
+  `Date.now()`) and delete them when the test ends.
+- Don't assume which row a list shows first. Lists sort newest first, and other
+  tests create pods in the `default` namespace while yours runs. Tests don't
+  create pods in `kube-system`, so pick one there when any pod will do.
+- Create fixtures such as namespaces through the API. CI loads every example
+  plugin, and the `sidebar` example removes the Namespaces page, so a test that
+  needs that page is skipped in CI.
+
+`HeadlampPage.navigateToCluster(cluster, token)` signs in by setting the
+backend's per-cluster auth cookie rather than filling in the login form. The
+login form is still covered by the login and logout tests in
+`multiCluster.spec.ts` and by `helmPlugins.spec.ts`, which runs against a
+non-root base URL.
 
 ## OAuth2-Proxy + Dex e2e test (opt-in)
 
@@ -233,21 +490,21 @@ Two modes are supported:
    npx playwright test tests/dexOauth2Proxy.spec.ts
    ```
 
-    The test runs
-    `../docs/installation/in-cluster/dex/test-scripts/run.sh`
-    in `beforeAll` and `cleanup.sh` in `afterAll`.
+   The test runs
+   `../docs/installation/in-cluster/dex/test-scripts/run.sh`
+   in `beforeAll` and `cleanup.sh` in `afterAll`.
 
 2. **Use a stack you already brought up:**
 
-    ```shell
-    cd ../docs/installation/in-cluster/dex/test-scripts
-    ./run.sh
-    cd -
-    export HEADLAMP_TEST_DEX_OAUTH2_PROXY=1
-    npx playwright test tests/dexOauth2Proxy.spec.ts
-    # …when done:
-    ../docs/installation/in-cluster/dex/test-scripts/cleanup.sh
-    ```
+   ```shell
+   cd ../docs/installation/in-cluster/dex/test-scripts
+   ./run.sh
+   cd -
+   export HEADLAMP_TEST_DEX_OAUTH2_PROXY=1
+   npx playwright test tests/dexOauth2Proxy.spec.ts
+   # …when done:
+   ../docs/installation/in-cluster/dex/test-scripts/cleanup.sh
+   ```
 
 The test points at `http://localhost:8080` (the port `run.sh`
 port-forwards to OAuth2-Proxy) and signs in to Dex as

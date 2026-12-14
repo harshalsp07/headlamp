@@ -69,12 +69,16 @@ import {
 import {
   addAddClusterProvider,
   addClusterStatus,
+  addDeleteHandler,
   addDialog,
   addMenuItem,
+  BUILT_IN_DELETE_DIALOG,
+  ClusterDeleteHandler,
   ClusterEmptyStateComponent,
   ClusterProviderInfo,
   ClusterStatusComponent,
   DialogComponent,
+  isPluginDeleteDialog,
   MenuItemComponent,
   setClusterEmptyState,
 } from '../redux/clusterProviderSlice';
@@ -183,6 +187,7 @@ export type {
 };
 
 export type { ApiResource } from '../lib/k8s/api/v2/ApiResource';
+export type { ClusterDeleteHandler } from '../redux/clusterProviderSlice';
 export const DefaultHeadlampEvents = HeadlampEventType;
 export const DetailsViewDefaultHeaderActions = DefaultHeaderAction;
 export type { AppBarActionProcessorType };
@@ -600,6 +605,7 @@ export function registerAppBarAction(
 ) {
   if (isProcessor(headerAction)) {
     store.dispatch(setAppBarActionsProcessor(headerAction as AppBarActionsProcessor));
+    return;
   }
   store.dispatch(setAppBarAction(headerAction as AppBarAction));
 }
@@ -950,8 +956,21 @@ export function registerClusterProviderMenuItem(item: MenuItemComponent) {
 /**
  * Register a new cluster status component.
  *
- * @param item - The component to add to the cluster status.
- * Item is a function/component and its props are cluster and error.
+ * Registered callbacks are tried in registration order for each cluster row;
+ * the first one that returns a React element is shown. Return `null` to let
+ * the next registered callback (and finally Headlamp's default status) handle
+ * the cluster. Each callback is called as a plain function inside its own
+ * component, so it may use hooks. It must be a function: a class component,
+ * `React.memo` or `defaultProps` will not work.
+ *
+ * Each callback also gets `defaultStatus`: what the cell would show if it
+ * returned `null`. That is the status from the next callback that handles
+ * the cluster, or Headlamp's own status (with its Connect action) if no later
+ * callback does. Render it to add to the status instead of replacing it. The
+ * Status column still sorts and filters by Headlamp's own status value, not
+ * by what a callback renders.
+ *
+ * @param item - The component to register. Receives `{ cluster, error, defaultStatus }` props.
  *
  * @example
  * ```tsx
@@ -962,6 +981,22 @@ export function registerClusterProviderMenuItem(item: MenuItemComponent) {
  *     return null;
  *   }
  *   return <ClusterStatus cluster={cluster} error={error} />;
+ * });
+ * ```
+ *
+ * @example
+ * ```tsx
+ * // Add a marker in front of the status Headlamp would show.
+ * registerClusterStatus(({ cluster, defaultStatus }) => {
+ *   if (!isPrivate(cluster)) {
+ *     return null;
+ *   }
+ *   return (
+ *     <Box display="flex" alignItems="center" gap={0.5}>
+ *       <Icon icon="mdi:lock" aria-label="Private cluster" />
+ *       {defaultStatus}
+ *     </Box>
+ *   );
  * });
  * ```
  */
@@ -1040,6 +1075,53 @@ export function registerClusterEmptyState(component: ClusterEmptyStateComponent)
  */
 export function registerClusterProviderDialog(item: DialogComponent) {
   store.dispatch(addDialog(item));
+}
+
+/**
+ * Route Delete in the Home page's cluster action menu to a plugin's dialog.
+ *
+ * Headlamp's Delete removes a cluster from the kubeconfig. A plugin that manages
+ * a cluster's lifecycle can claim that cluster's Delete instead: the menu then
+ * opens the plugin's dialog (registered with `registerClusterProviderDialog`)
+ * for every cluster `owns` returns true for. The first registered handler that
+ * owns a cluster is used; a handler that throws owns nothing. `owns` must be a
+ * function, and `dialog` must be a non-empty name other than Headlamp's own
+ * `deleteDynamic`, which opens the kubeconfig-only confirmation; any other
+ * handler is ignored.
+ *
+ * @param handler - Which clusters the plugin owns, and the dialog that deletes them.
+ * @returns Nothing.
+ *
+ * @example
+ *
+ * ```tsx
+ * import {
+ *   registerClusterProviderDeleteHandler,
+ *   registerClusterProviderDialog,
+ * } from '@kinvolk/headlamp-plugin/lib';
+ *
+ * registerClusterProviderDeleteHandler({
+ *   owns: cluster =>
+ *     cluster.meta_data?.extensions?.context_info?.provider === 'minikube.sigs.k8s.io',
+ *   dialog: 'deleteMinikube',
+ * });
+ * registerClusterProviderDialog(({ cluster, openConfirmDialog, setOpenConfirmDialog }) => (
+ *   <DeleteMinikube
+ *     cluster={cluster}
+ *     open={openConfirmDialog === 'deleteMinikube'}
+ *     onClose={() => setOpenConfirmDialog('')}
+ *   />
+ * ));
+ * ```
+ */
+export function registerClusterProviderDeleteHandler(handler: ClusterDeleteHandler) {
+  if (typeof handler?.owns !== 'function' || !isPluginDeleteDialog(handler.dialog)) {
+    console.error(
+      `Ignoring cluster delete handler: it needs an "owns" function and a "dialog" name that is not empty or ${BUILT_IN_DELETE_DIALOG}`
+    );
+    return;
+  }
+  store.dispatch(addDeleteHandler(handler));
 }
 
 /**

@@ -16,7 +16,7 @@ These are the required dependencies to get started. Other dependencies are pulle
 
 - [Node.js](https://nodejs.org/en/download/) >= 22.12.0 (LTS recommended). Many of us use [nvm](https://github.com/nvm-sh/nvm) for installing multiple versions of Node.
 - [npm](https://www.npmjs.com/) (>= 11.0.0)
-- [Go](https://go.dev/doc/install) (>= 1.25.9)
+- [Go](https://go.dev/doc/install) (>= 1.26.0)
 - [Kubernetes](https://kubernetes.io/), we suggest [minikube](https://minikube.sigs.k8s.io/docs/) as one good K8s installation for testing locally. Other k8s installations are supported (see [platforms](../platforms.md)).
 
 You can install the required frontend, app, and backend dependencies by running:
@@ -24,6 +24,13 @@ You can install the required frontend, app, and backend dependencies by running:
 ```bash
 npm run install:all
 ```
+
+## Code scanning
+
+The [Semgrep workflow](https://github.com/kubernetes-sigs/headlamp/blob/main/.github/workflows/semgrep.yml)
+checks Go, JavaScript, and TypeScript for potential security issues on pull
+requests and pushes to `main`, alongside existing CodeQL scans. Findings are
+available in GitHub code scanning for review.
 
 ## Build the code
 

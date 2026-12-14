@@ -26,7 +26,11 @@ import Settings from '../../components/App/Settings';
 import SettingsCluster from '../../components/App/Settings/SettingsCluster';
 import SettingsClusters from '../../components/App/Settings/SettingsClusters';
 import AuthChooser from '../../components/authchooser';
+import CertificateSigningRequestDetails from '../../components/certificatesigningrequest/Details';
+import CertificateSigningRequestList from '../../components/certificatesigningrequest/List';
 import Overview from '../../components/cluster/Overview';
+import ClusterTrustBundleDetails from '../../components/clustertrustbundle/Details';
+import ClusterTrustBundleList from '../../components/clustertrustbundle/List';
 import { PageGrid } from '../../components/common/Resource/Resource';
 import CompositePodGroupDetails from '../../components/compositePodGroup/Details';
 import CompositePodGroupList from '../../components/compositePodGroup/List';
@@ -41,10 +45,13 @@ import DaemonSetList from '../../components/daemonset/List';
 import DeploymentsList from '../../components/deployments/List';
 import DeviceClassDetails from '../../components/device/DeviceClassDetails';
 import DeviceClassList from '../../components/device/DeviceClassList';
+import PoolAvailability from '../../components/device/PoolAvailability';
 import ResourceClaimDetails from '../../components/device/ResourceClaimDetails';
 import ResourceClaimList from '../../components/device/ResourceClaimList';
 import ResourceClaimTemplateDetails from '../../components/device/ResourceClaimTemplateDetails';
 import ResourceClaimTemplateList from '../../components/device/ResourceClaimTemplateList';
+import ResourceSliceDetails from '../../components/device/ResourceSliceDetails';
+import ResourceSliceList from '../../components/device/ResourceSliceList';
 import EndpointDetails from '../../components/endpoints/Details';
 import EndpointList from '../../components/endpoints/List';
 import EndpointSliceDetails from '../../components/endpointSlices/Details';
@@ -81,6 +88,10 @@ import { LeaseDetails } from '../../components/lease/Details';
 import { LeaseList } from '../../components/lease/List';
 import { LimitRangeDetails } from '../../components/limitRange/Details';
 import { LimitRangeList } from '../../components/limitRange/List';
+import MutatingAdmissionPolicyDetails from '../../components/mutatingAdmissionPolicy/Details';
+import MutatingAdmissionPolicyList from '../../components/mutatingAdmissionPolicy/List';
+import MutatingAdmissionPolicyBindingDetails from '../../components/mutatingAdmissionPolicyBinding/Details';
+import MutatingAdmissionPolicyBindingList from '../../components/mutatingAdmissionPolicyBinding/List';
 import NamespaceDetails from '../../components/namespace/Details';
 import NamespacesList from '../../components/namespace/List';
 import { NetworkPolicyDetails } from '../../components/networkpolicy/Details';
@@ -114,7 +125,7 @@ import ServiceDetails from '../../components/service/Details';
 import ServiceList from '../../components/service/List';
 import ServiceAccountDetails from '../../components/serviceaccount/Details';
 import ServiceAccountList from '../../components/serviceaccount/List';
-import { DefaultSidebars } from '../../components/Sidebar';
+import { DefaultSidebars } from '../../components/Sidebar/sidebarSlice';
 import StatefulSetList from '../../components/statefulset/List';
 import PersistentVolumeClaimDetails from '../../components/storage/ClaimDetails';
 import PersistentVolumeClaimList from '../../components/storage/ClaimList';
@@ -661,6 +672,32 @@ const defaultRoutes: { [routeName: string]: Route } = {
     sidebar: 'serviceAccounts',
     component: () => <ServiceAccountDetails />,
   },
+  certificateSigningRequests: {
+    path: '/certificatesigningrequests',
+    exact: true,
+    name: 'Certificate Signing Requests',
+    sidebar: 'certificateSigningRequests',
+    component: () => <CertificateSigningRequestList />,
+  },
+  certificateSigningRequest: {
+    path: '/certificatesigningrequests/:name',
+    exact: true,
+    sidebar: 'certificateSigningRequests',
+    component: () => <CertificateSigningRequestDetails />,
+  },
+  clusterTrustBundles: {
+    path: '/clustertrustbundles',
+    exact: true,
+    name: 'Cluster Trust Bundles',
+    sidebar: 'clusterTrustBundles',
+    component: () => <ClusterTrustBundleList />,
+  },
+  clusterTrustBundle: {
+    path: '/clustertrustbundles/:name',
+    exact: true,
+    sidebar: 'clusterTrustBundles',
+    component: () => <ClusterTrustBundleDetails />,
+  },
   roles: {
     path: '/roles',
     exact: true,
@@ -681,8 +718,9 @@ const defaultRoutes: { [routeName: string]: Route } = {
     component: () => <RoleDetails />,
   },
   clusterRoles: {
-    path: '/roles',
+    path: '/clusterroles',
     exact: true,
+    name: 'Roles',
     sidebar: 'roles',
     component: () => <RoleList />,
   },
@@ -708,10 +746,10 @@ const defaultRoutes: { [routeName: string]: Route } = {
     component: () => <RoleBindingDetails />,
   },
   clusterRoleBindings: {
-    path: '/rolebindings',
+    path: '/clusterrolebindings',
     exact: true,
     sidebar: 'roleBindings',
-    component: () => <RoleBindingDetails />,
+    component: () => <RoleBindingList />,
   },
   secrets: {
     path: '/secrets',
@@ -840,6 +878,27 @@ const defaultRoutes: { [routeName: string]: Route } = {
     sidebar: 'resourceClaimTemplates',
     component: () => <ResourceClaimTemplateDetails />,
   },
+  resourceslices: {
+    path: '/resourceslices',
+    exact: true,
+    name: 'Resource Slices',
+    sidebar: 'resourceSlices',
+    component: () => <ResourceSliceList />,
+  },
+  resourceSlice: {
+    path: '/resourceslices/:name',
+    exact: true,
+    name: 'Resource Slice',
+    sidebar: 'resourceSlices',
+    component: () => <ResourceSliceDetails />,
+  },
+  poolAvailability: {
+    path: '/poolavailability',
+    exact: true,
+    name: 'Pool Availability',
+    sidebar: 'poolAvailability',
+    component: () => <PoolAvailability />,
+  },
   priorityclasses: {
     path: '/priorityclasses',
     exact: true,
@@ -923,6 +982,34 @@ const defaultRoutes: { [routeName: string]: Route } = {
     name: 'Mutating Webhook Configuration',
     sidebar: 'mutatingWebhookConfigurations',
     component: () => <MutatingWebhookConfigurationDetails />,
+  },
+  mutatingAdmissionPolicies: {
+    path: '/mutatingadmissionpolicies',
+    exact: true,
+    name: 'Mutating Admission Policies',
+    sidebar: 'mutatingAdmissionPolicies',
+    component: () => <MutatingAdmissionPolicyList />,
+  },
+  mutatingAdmissionPolicy: {
+    path: '/mutatingadmissionpolicies/:name',
+    exact: true,
+    name: 'Mutating Admission Policy',
+    sidebar: 'mutatingAdmissionPolicies',
+    component: () => <MutatingAdmissionPolicyDetails />,
+  },
+  mutatingAdmissionPolicyBindings: {
+    path: '/mutatingadmissionpolicybindings',
+    exact: true,
+    name: 'Mutating Admission Policy Bindings',
+    sidebar: 'mutatingAdmissionPolicyBindings',
+    component: () => <MutatingAdmissionPolicyBindingList />,
+  },
+  mutatingAdmissionPolicyBinding: {
+    path: '/mutatingadmissionpolicybindings/:name',
+    exact: true,
+    name: 'Mutating Admission Policy Binding',
+    sidebar: 'mutatingAdmissionPolicyBindings',
+    component: () => <MutatingAdmissionPolicyBindingDetails />,
   },
   validatingWebhookConfigurations: {
     path: '/validatingwebhookconfigurations',
