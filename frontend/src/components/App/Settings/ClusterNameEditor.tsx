@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { Box, TextField, Typography } from '@mui/material';
+import { Box, Button, TextField, Typography } from '@mui/material';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDispatch } from 'react-redux';
@@ -27,7 +27,7 @@ import store from '../../../redux/stores/store';
 import { mergeStatelessConfigState } from '../../../stateless';
 import { enqueueConfigOperation } from '../../../stateless/configOperationQueue';
 import { findKubeconfigByClusterName } from '../../../stateless/findKubeconfigByClusterName';
-import { ConfirmButton, ConfirmDialog, NameValueTable } from '../../common';
+import { ConfirmDialog, NameValueTable } from '../../common';
 import { isValidClusterNameFormat } from './util';
 
 interface ClusterNameEditorProps {
@@ -54,6 +54,7 @@ export function ClusterNameEditor({
 }: ClusterNameEditorProps) {
   const { t } = useTranslation(['translation']);
   const [customNameInUse, setCustomNameInUse] = React.useState(false);
+  const [confirmDialogOpen, setConfirmDialogOpen] = React.useState(false);
   const [clusterErrorDialogOpen, setClusterErrorDialogOpen] = React.useState(false);
   const [clusterErrorDialogMessage, setClusterErrorDialogMessage] = React.useState('');
   const [newClusterName, setNewClusterName] = React.useState(cluster || '');
@@ -148,6 +149,7 @@ export function ClusterNameEditor({
     }
   };
   const isValidCurrentName = isValidClusterNameFormat(newClusterName);
+  const isApplyDisabled = !newClusterName || !isValidCurrentName || customNameInUse;
 
   const hasOriginalName =
     source === 'kubeconfig' && originalName && clusterInfo?.name !== originalName;
@@ -215,32 +217,34 @@ export function ClusterNameEditor({
               inputProps={{
                 'aria-labelledby': clusterNameLabelID,
                 'aria-describedby': hasOriginalName ? clusterOriginalNameID : undefined,
+                onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
+                  if (event.key === 'Enter' && !isApplyDisabled) {
+                    setConfirmDialogOpen(true);
+                  }
+                },
               }}
               InputProps={{
                 endAdornment: (
                   <Box display="flex" alignItems="center">
-                    <ConfirmButton
-                      onConfirm={() => {
-                        if (isValidCurrentName) {
-                          handleUpdateClusterName(source);
-                        }
-                      }}
-                      confirmTitle={t('translation|Change name')}
-                      confirmDescription={t(
+                    <Button onClick={() => setConfirmDialogOpen(true)} disabled={isApplyDisabled}>
+                      {t('translation|Apply')}
+                    </Button>
+                    <ConfirmDialog
+                      open={confirmDialogOpen}
+                      title={t('translation|Change name')}
+                      description={t(
                         'translation|Are you sure you want to change the name for "{{ clusterName }}"?',
                         { clusterName: displayName }
                       )}
-                      disabled={!newClusterName || !isValidCurrentName || customNameInUse}
-                    >
-                      {t('translation|Apply')}
-                    </ConfirmButton>
+                      handleClose={() => setConfirmDialogOpen(false)}
+                      onConfirm={() => {
+                        if (!isApplyDisabled) {
+                          handleUpdateClusterName(source);
+                        }
+                      }}
+                    />
                   </Box>
                 ),
-                onKeyDown: event => {
-                  if (event.key === 'Enter' && isValidCurrentName) {
-                    handleUpdateClusterName(source);
-                  }
-                },
                 autoComplete: 'off',
                 sx: { maxWidth: 250 },
               }}
